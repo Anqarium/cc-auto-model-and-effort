@@ -289,6 +289,14 @@ export const register: Register = on => {
     if (e.text.trim()) {
       setDraftModel($, undefined)
       quiet = (await $.state.get(agyActive)).value === true
+      // agy-mode draws its own label while it answers: hide this stale one (a second row on the desktop).
+      if (quiet && lasting) {
+        lasting = undefined
+        lastingColor = undefined
+        lastingBold = false
+        publishLabel($)
+        $.ui.invalidate('ui.render')
+      }
     }
     if (enabled && !quiet && e.text.trim()) {
       const learned = await learnFromCatalog($, ids)
