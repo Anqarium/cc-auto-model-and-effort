@@ -64,6 +64,8 @@ To force a specific model, type `/auto off`: routing stops for that session and 
 
 A prompt with a screenshot never goes to Haiku (a trivial one stays on Sonnet).
 
+**Gemini when Claude runs out (`/agy`, opt-in):** with Google's Antigravity CLI (`agy`) installed and signed in, `/agy on` sends every typed prompt of the session to Gemini through `agy` instead of Claude, so work goes on when your Claude limit is reached. No Claude request is made for the answer. The prompt's rating picks the Gemini model: trivial → Hydrogen medium, simple → Hydrogen high, moderate → Neon medium, complex → Neon high, expert → Carbon high (`+haiku`/`+sonnet`/`+opus`/`+fable` map to Hydrogen/Neon/Carbon/Carbon high). The rating still asks Haiku while Claude has quota and falls back to the local rules once it does not; with `/auto off` Neon medium is used. The answer starts with `🔷 Gemini Neon · medium (agy)` and shows a `› tool: …` line for each tool agy starts; the label shows the Gemini model. Each session keeps one agy conversation, so Gemini remembers its earlier turns, and is given the part of the conversation it missed (up to the last 30,000 characters). After `/agy off` Claude answers again and sees agy's answers in the conversation. Know the limits: agy edits files and runs commands with its own tools, outside Claude Code's permission prompts and `/rewind`; screenshots are not passed on; Claude Code's MCP servers, skills and hooks are not available to agy. If agy fails, the error is shown and Claude is not asked. Every new session starts with `/agy` off. Only the agy harness as a whole is called, which Antigravity's terms allow since December 2026; connecting Gemini to Claude Code as a raw model is not done.
+
 `/auto-log` summarizes the decisions, the model that actually answered, and cache usage.
 
 **Where the label shows:** in the terminal, right of the prompt. In the Claude desktop app's Code tab the plugin routes the same way, but the label is drawn inside the band of the token-weather plugin (a separate plugin in the same `anqarium` marketplace) when it is installed (update both together); without it, the label sits on its own row above the prompt. A Remote Control session viewed in the Claude phone app shows no plugin drawing; run `/auto-log` there instead.
@@ -81,14 +83,15 @@ What this means for you:
 
 ## What the plugin runs and sends
 
-The plugin is one hooks module (`hooks/register.ts` with the pure logic in `lib/`), loaded by Claude Code's mod API. It runs no shell commands, scripts, package installs or subprocesses, and has no dependencies.
+The plugin is one hooks module (`hooks/register.ts` with the pure logic in `lib/`), loaded by Claude Code's mod API. It has no dependencies. It runs no shell commands, scripts or package installs; the one subprocess is `agy`, only while `/agy` is on (below).
 
+- **Subprocess (`/agy` only):** `agy --model <gemini model> --input-format stream-json --output-format stream-json [--conversation <id>]` in the session's folder, with the prompt (and the part of the conversation agy has not seen, up to 30,000 characters) on its standard input. agy sends it to Google under your own Antigravity sign-in and acts in the folder with its own tools. Esc stops it. Off by default; nothing is run while `/agy` is off.
 - **Network:** one host only, `https://api.anthropic.com/v1/messages`, for the Haiku rating described above. The request carries your prompt text and its screenshots, a fixed rating instruction, and Claude Code's own identity line. It is authorized with `$.session.authorize()`, an opaque handle to the session's existing subscription credential; the plugin never sees, stores or sends the credential itself.
 - **Hooks:**
   - `turn.start`: rates the prompt you just typed and decides model and effort.
-  - `turn.step`: on every main-conversation model request, replaces the request's model and effort with that decision and passes it on (subagent requests are left alone). It reads the response only for the model name, token usage and whether an answer arrived; if none arrived, it resends the request once (Fable → Opus, otherwise the session's own model).
+  - `turn.step`: with `/agy` on, answers a typed prompt's first step with agy's output and makes no Claude request. Otherwise, on every main-conversation model request, replaces the request's model and effort with that decision and passes it on (subagent requests are left alone). It reads the response only for the model name, token usage and whether an answer arrived; if none arrived, it resends the request once (Fable → Opus, otherwise the session's own model).
   - `session.start`: shows the startup notice.
-  - `command.run`: answers `/auto`, `/auto-log` and `/with-fable`.
+  - `command.run`: answers `/auto`, `/auto-log`, `/with-fable` and `/agy`.
   - `prompt.edit` / `prompt.change`: paint a `+model` keyword in the draft.
   - `ui.render` on `SessionMode` and `AbovePrompt`: draw the label.
 - **Files read:** Claude Code's model catalog cache, `<config dir>/cache/model-catalog/*.json` (the config dir is `CLAUDE_CONFIG_DIR`, else `~/.claude`, found through `HOME`/`USERPROFILE`), to learn current model ids and default efforts. Nothing is written to disk outside the plugin's own store.
