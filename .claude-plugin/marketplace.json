@@ -17,6 +17,14 @@
         "url": "https://github.com/Anqarium/token-weather.git"
       },
       "description": "Live context-window fill level shown as a weather report"
+    },
+    {
+      "name": "agy-mode",
+      "source": {
+        "source": "url",
+        "url": "https://github.com/Anqarium/cc-agy-mode.git"
+      },
+      "description": "Answers prompts with Gemini through the Antigravity CLI (agy), on demand or when Claude gives no answer"
     }
   ]
 }

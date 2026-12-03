@@ -1,24 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { agyCommand, agyHeader, agyNotice, autoCommand, fableNotice, fallbackNotice, label, labelDetail, labelStyle, logSummary, modelStyle, requestNotice, statusNotice, withFableCommand } from "../lib/display.mjs";
-
-test("/agy: toggles like /auto, warns about agy's own tools; the label, header and log name the Gemini model", () => {
-  assert.equal(agyCommand("", false).enabled, true);
-  assert.equal(agyCommand("off", true).enabled, false);
-  assert.equal(agyCommand("maybe", true).enabled, true);
-  assert.match(agyCommand("maybe", true).message, /Usage: \/agy/);
-  assert.match(agyCommand("on", false).message, /permission prompts/);
-  assert.match(agyNotice(true), /agy on/);
-  const d = { decision: { model: "sonnet", effort: "medium", level: "moderate", score: 30, reason: "score" }, agy: { model: "gemini-4-neon", effort: "medium" } };
-  assert.equal(label(d), "🔷 Gemini Neon · medium");
-  assert.equal(labelDetail(d), "🔷 Gemini Neon · medium · moderate 30 · agy");
-  assert.equal(labelDetail({ agy: { model: "gemini-4-neon", effort: "medium" } }), "🔷 Gemini Neon · medium · agy");
-  assert.equal(labelStyle(d).color, "suggestion");
-  assert.equal(agyHeader("gemini-4-carbon", "high"), "🔷 Gemini Carbon · high (agy)\n\n");
-  const log = logSummary([{ t: "2026-12-03T10:00:00.000Z", step: 0, model: "gemini-4-neon", effort: "medium", level: "moderate", score: 30, reason: "agy", agy: "gemini-4-neon-medium", seconds: 12 }]);
-  assert.match(log, /Gemini Neon medium {2}moderate \(30\) · agy · agy gemini-4-neon-medium 12s/);
-  assert.match(log, /agy turns: 1/);
-});
+import { autoCommand, fableNotice, fallbackNotice, label, labelDetail, labelStyle, logSummary, modelStyle, requestNotice, statusNotice, withFableCommand } from "../lib/display.mjs";
 
 test("a forced model: label without a score, the draft's request line, the log without (null)", () => {
   const decision = { model: "claude-fable-5-2", effort: "medium", level: "forced", score: null, reason: "keyword", forced: true };

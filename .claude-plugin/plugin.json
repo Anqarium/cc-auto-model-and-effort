@@ -1,6 +1,6 @@
 {
   "name": "auto-model-effort",
-  "version": "0.2.1",
+  "version": "0.3.0",
   "description": "Automatically picks the main session's model and effort from each prompt's difficulty.",
   "author": {
     "name": "Anqarium"

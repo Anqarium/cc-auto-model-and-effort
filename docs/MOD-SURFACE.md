@@ -4,18 +4,17 @@ Purpose: the weekly cloud routine "Claude Code ve Desktop sürüm takibi" reads 
 
 ## What the mod does
 
-`auto-model-effort` picks the model and effort for every main-conversation model request. On each typed prompt it rates difficulty (Haiku triage over raw `/v1/messages`, rule-based score as fallback), then maps score to model family (haiku/sonnet/opus, optional fable) and effort. Slash commands: `/auto`, `/auto-log`, `/with-fable`, `/agy`. With `/agy on` (opt-in, per session) a typed prompt's first step is answered by Google's Antigravity CLI (`agy`, Gemini) instead of Claude: no `next()`, the hook yields agy's streamed text plus a `stop` chunk itself. It runs in the CLI and in Claude Desktop's Code tab.
+`auto-model-effort` picks the model and effort for every main-conversation model request. On each typed prompt it rates difficulty (Haiku triage over raw `/v1/messages`, rule-based score as fallback), then maps score to model family (haiku/sonnet/opus, optional fable) and effort. Slash commands: `/auto`, `/auto-log`, `/with-fable`. It runs in the CLI and in Claude Desktop's Code tab.
 
 ## Hooks (events the mod registers)
 
-`turn.start`, `turn.step` (rewrites model/effort with `next({...e, model, effort})`, retries once on the session model if the rewritten request yields no content; with `/agy` on, answers without `next()` by yielding its own `text` and `stop` chunks), `session.start`, `command.run`, `prompt.edit`, `prompt.change`, `ui.render` (components `SessionMode`, `AbovePrompt`).
+`turn.start`, `turn.step` (rewrites model/effort with `next({...e, model, effort})`, retries once on the session model if the rewritten request yields no content), `session.start`, `command.run`, `prompt.edit`, `prompt.change`, `ui.render` (components `SessionMode`, `AbovePrompt`).
 
 ## `$` API calls used
 
 - `$.http.fetch` + `$.session.authorize()`: raw Haiku triage call (needs Claude Code's identity line as first system block; no `anthropic-beta` header).
-- `$.session.messages({ as: 'api' })`: context estimate and screenshots of the prompt; plain `$.session.messages()` also gives `/agy` the part of the conversation agy missed.
-- `$.process.spawn` (`/agy` only): runs `agy` with `input` (stdin NDJSON) and reads its `stream-json` output; `next.signal` (Esc) kills the child (verified 2026-12-03 on CLI and Desktop, despite the types' "CLI only"). A `turn.step` generator's 10 s budget does not count waiting on the child (a 90 s agy task passed).
-- `$.store.get/set` (decisions log, learned model ids), `$.state.get/set` (label shared with token-weather), `$.fs.read/list` (model catalog cache), `$.command.register`, `$.ui.invalidate/resolve/status/log`, `$.clock.now/after`, `$.env.get`, `$.model.complete` (fallback path only).
+- `$.session.messages({ as: 'api' })`: context estimate and screenshots of the prompt.
+- `$.store.get/set` (decisions log, learned model ids), `$.state.get/set` (label shared with token-weather; reads `agy-mode.active` from the separate agy-mode plugin and stays quiet while it is true), `$.fs.read/list` (model catalog cache), `$.command.register`, `$.ui.invalidate/resolve/status/log`, `$.clock.now/after`, `$.env.get`, `$.model.complete` (fallback path only).
 
 ## Claude Code internals the mod depends on
 
@@ -25,8 +24,6 @@ Purpose: the weekly cloud routine "Claude Code ve Desktop sürüm takibi" reads 
 - Opaque `engine` stream chunks (do not count as a response); `usage`/`stopReason` null when no response arrived.
 - Plugin marketplace `anqarium` (GitHub source, update detected by `version` in `plugin.json`).
 - Desktop: `SessionMode` is not drawn there, so the label goes through `AbovePrompt` / token-weather. Remote Control (phone) attaches no mod surface.
-- A `turn.step` hook may answer without `next()` (its yielded text is recorded in the transcript and a later Claude request accepts it; no usage, cost 0).
-- External: `agy` CLI flags (`--model`, `--conversation`, `--input-format/--output-format stream-json`, stdin message `{"event":"user","message":{"content":…}}`, output events `init`, `step_update.text_delta`, tool `step_update`, `result`) and its model ids (`gemini-4-{hydrogen,neon,carbon}-{low..high}`), checked on agy 1.5.21. An agy release can break these without any Claude Code change.
 - Tool search behind a custom `ANTHROPIC_BASE_URL` (only relevant to the old proxy path and the spike observer).
 
 ## Not used today (ideas a release could unlock)

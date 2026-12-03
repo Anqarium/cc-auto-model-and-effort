@@ -1,11 +1,10 @@
 // Claude Code mod: scores every user prompt and sends the main conversation's model requests (turn.step)
 // with the chosen model + effort. The decision logic and the display text live in pure modules under lib/
 // (lib/select.mjs, lib/display.mjs), kept out of the mod code so they can be tested with Node.
-import type { EngineInterface, Register, RenderElement, Timer, TurnStepChunk, TurnStepInput, TurnStepResult } from 'claude-code'
+import type { EngineInterface, Register, RenderElement, Timer, TurnStepChunk } from 'claude-code'
 import { MODELS, SEED_IDS, decide, effortToSend, forcedModel, learnModel, modelKeywords, withoutFable } from '../lib/select.mjs'
 import { effortsFromCatalog, idsFromCatalog } from '../lib/catalog.mjs'
-import { agyArgv, agyEvent, agyInput, agyModel, agyPrompt, historyText, splitLines } from '../lib/agy.mjs'
-import { agyCommand, agyHeader, agyNotice, autoCommand, fableNotice, fallbackNotice, label, labelDetail, labelStyle, logSummary, modelStyle, requestNotice, statusNotice, withFableCommand } from '../lib/display.mjs'
+import { autoCommand, fableNotice, fallbackNotice, label, labelDetail, labelStyle, logSummary, modelStyle, requestNotice, statusNotice, withFableCommand } from '../lib/display.mjs'
 import { TRIAGE_HEADERS, TRIAGE_URL, parseTriageResponse, promptImages, triageBody } from '../lib/triage.mjs'
 
 // Above this many conversation tokens the model is not downgraded (the new model would rewrite the cache).
@@ -22,6 +21,9 @@ const FALLBACK_NOTICE_MS = 8000
 // The mode label and token-weather's readings are shared through $.state (contract in types/index.d.ts).
 const modeLabel = { plugin: 'auto-model-effort', key: 'label' } as const
 const weatherReadings = { plugin: 'token-weather', key: 'readings' } as const
+// The agy-mode plugin (Gemini through the Antigravity CLI) sets this while it answers prompts itself; this mod then
+// neither rates nor routes them (no Haiku call, no model rewrite). Unset when agy-mode is not installed.
+const agyActive = { plugin: 'agy-mode', key: 'active' } as const
 
 type Decision = ReturnType<typeof decide>
 type ModelIds = Record<string, string>
@@ -168,63 +170,6 @@ function notify($: EngineInterface, text: string, ms: number = NOTICE_MS, keepCo
   $.ui.invalidate('ui.render')
 }
 
-// One /agy turn: the prompt (with what agy missed of the conversation), the Gemini model, and agy's conversation.
-// seenAfter: what agySeen becomes once agy has taken this turn (a failed turn leaves it, so the history is sent again).
-type AgyTurn = { prompt: string; model: string; effort: string; id: string; conversation?: string; images: number; seenAfter: number }
-type AgyOutcome = { result: TurnStepResult; conversation?: string; status: string; seconds: number }
-
-// /agy: answers the step with `agy` (Antigravity CLI) instead of a Claude request. Its answer text and a short line
-// per tool it starts are streamed as the step's text; a failure is shown, never retried on Claude (the point of /agy
-// is that Claude may be out of quota). Esc aborts the spawn, which kills the child.
-async function* runAgy($: EngineInterface, e: TurnStepInput, signal: AbortSignal, turn: AgyTurn): AsyncGenerator<TurnStepChunk, AgyOutcome> {
-  const t0 = await $.clock.now()
-  let answer = ''
-  const say = (text: string): TurnStepChunk => {
-    answer += text
-    return { kind: 'text', index: 0, text }
-  }
-  yield say(agyHeader(turn.model, turn.effort))
-  if (turn.images) yield say(`(${turn.images} screenshot${turn.images > 1 ? 's' : ''} not passed to agy)\n\n`)
-  let conversation = turn.conversation
-  let status = 'no result'
-  let stderr = ''
-  let buffer = ''
-  try {
-    const child = $.process.spawn({ argv: agyArgv(turn.id, conversation), input: agyInput(turn.prompt) })
-    for await (const piece of child) {
-      if (piece.stream === 'stderr') {
-        stderr = (stderr + piece.text).slice(-2000)
-        continue
-      }
-      const { lines, rest } = splitLines(buffer + piece.text)
-      buffer = rest
-      for (const line of lines) {
-        const ev = agyEvent(line)
-        if (!ev) continue
-        if (ev.conversation) conversation = ev.conversation
-        if (ev.text) yield say(ev.text)
-        if (ev.tool) yield say(`\n› ${ev.tool}\n`)
-        if (ev.result) {
-          status = ev.result.ok ? 'ok' : `error: ${ev.result.error ?? 'unknown'}`
-          conversation = ev.result.conversation || conversation
-        }
-      }
-    }
-    const end = await child.result
-    if (status === 'no result' && end?.code) status = `exit ${end.code}`
-  } catch (error) {
-    status = `could not run: ${String(error).slice(0, 160)}`
-  }
-  if (signal.aborted) status = 'aborted'
-  if (status !== 'ok' && status !== 'aborted') {
-    yield say(`\n\n⚠ agy ${status}${stderr.trim() ? `\n${stderr.trim().slice(-400)}` : ''}\nClaude was not asked. /agy off switches back to Claude.`)
-  }
-  const done = !signal.aborted
-  if (done) yield { kind: 'stop', stopReason: 'end_turn', usage: null }
-  const seconds = Math.round(((await $.clock.now()) - t0) / 1000)
-  return { result: { turnId: e.turnId, index: e.index, answer, toolUses: [], stopReason: done ? 'end_turn' : null, usage: null }, conversation, status, seconds }
-}
-
 export const register: Register = on => {
   let decision: Decision | null = null
   let clientModel: string = MODELS.sonnet
@@ -239,14 +184,8 @@ export const register: Register = on => {
   let triageNote: string | undefined
   // How many screenshots the last prompt carried; logged with its first step.
   let imageCount = 0
-  // /agy: prompts go to Gemini through the Antigravity CLI (lib/agy.mjs). Off at every session start.
-  let agyOn = false
-  // agy's own conversation for this session (its memory of earlier agy turns), and how many of this session's
-  // messages it has seen, so the next agy turn is given only what it missed.
-  let agyConversation: string | undefined
-  let agySeen = 0
-  // The typed prompt's agy turn, set at turn.start and used by that turn's first step only.
-  let agyTurn: AgyTurn | undefined
+  // agy-mode answers the running turn itself (see agyActive): nothing is rated or routed. Read at each typed prompt.
+  let quiet = false
 
   on('ui.render', { component: 'SessionMode' }, async ($, e, next) => {
     const text = notice ?? lasting
@@ -318,11 +257,6 @@ export const register: Register = on => {
       description: 'auto-model-effort: let expert prompts use Fable (4 models instead of 3) for this session',
       argumentHint: '[on|off]',
     })
-    await $.command.register({
-      name: 'agy',
-      description: 'auto-model-effort: answer prompts with Gemini through the Antigravity CLI (agy) instead of Claude, for this session',
-      argumentHint: '[on|off]',
-    })
     notify($, statusNotice(enabled))
     return next(e)
   })
@@ -349,18 +283,14 @@ export const register: Register = on => {
     return { text: result.message }
   })
 
-  on('command.run', { command: 'agy' }, async ($, e) => {
-    const result = agyCommand(e.args, agyOn)
-    agyOn = result.enabled
-    notify($, agyNotice(agyOn))
-    return { text: result.message }
-  })
-
   on('turn.start', async ($, e, next) => {
     // Empty text is a turn without a typed prompt (a background agent's notification, a continuation):
     // the previous decision stands.
-    if (e.text.trim()) setDraftModel($, undefined)
-    if (enabled && e.text.trim()) {
+    if (e.text.trim()) {
+      setDraftModel($, undefined)
+      quiet = (await $.state.get(agyActive)).value === true
+    }
+    if (enabled && !quiet && e.text.trim()) {
       const learned = await learnFromCatalog($, ids)
       ids = learned.ids
       efforts = Object.fromEntries(Object.entries(ids).flatMap(([family, id]) => (learned.efforts[id] ? [[family, learned.efforts[id]]] : [])))
@@ -391,21 +321,7 @@ export const register: Register = on => {
         efforts,
         fable: withFable,
       })
-      if (!agyOn) show($, { decision }, true)
-    }
-    agyTurn = undefined
-    if (agyOn && e.text.trim()) {
-      // The rating (Haiku's, or the rules' once Claude's quota is out) picks the Gemini model; /auto off: the default.
-      const pick = agyModel(enabled ? decision : null)
-      const messages = await $.session.messages()
-      // The prompt being submitted is already the last message; agy gets it apart from what it missed.
-      const last = messages[messages.length - 1]
-      const before = last?.role === 'user' && last.text.trim() === e.text.trim() ? messages.slice(0, -1) : messages
-      const history = historyText(before.slice(Math.min(agySeen, before.length)))
-      // This prompt and the answer agy is about to give; counted as seen only once agy has answered (turn.step).
-      const seenAfter = before.length + 2
-      agyTurn = { ...pick, prompt: agyPrompt(e.text, history), conversation: agyConversation, images: enabled ? imageCount : 0, seenAfter }
-      show($, { decision: enabled ? decision : null, agy: pick }, true)
+      show($, { decision }, true)
     }
     return next(e)
   })
@@ -413,29 +329,8 @@ export const register: Register = on => {
   on('turn.step', async function* ($, e, next) {
     ids = await remember($, ids, e.model) // subagent steps teach ids too
     if (e.agentId !== undefined) return yield* next(e) // subagents keep their own model
-    if (agyTurn) {
-      // /agy: the prompt's first step is answered by agy and ends the turn; no Claude request is made.
-      const turn = agyTurn
-      agyTurn = undefined
-      const out = yield* runAgy($, e, next.signal, turn)
-      agyConversation = out.conversation ?? agyConversation
-      if (out.status === 'ok') agySeen = turn.seenAfter
-      await record($, {
-        step: e.index,
-        model: turn.model,
-        effort: turn.effort,
-        level: (enabled && decision?.level) || 'unrated',
-        score: enabled ? (decision?.score ?? null) : null,
-        reason: 'agy',
-        agy: turn.id,
-        seconds: out.seconds,
-        ...(out.status !== 'ok' ? { agyStatus: out.status } : {}),
-        ...(enabled && triageNote ? { triageNote } : {}),
-        ...(turn.images ? { images: turn.images } : {}),
-      })
-      return out.result
-    }
     clientModel = e.model
+    if (quiet) return yield* next(e) // agy-mode answers this turn
     if (!enabled) {
       if (e.index === 0) await record($, { step: e.index, skipped: 'off' })
       return yield* next(e)

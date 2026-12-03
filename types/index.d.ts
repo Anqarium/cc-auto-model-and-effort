@@ -6,6 +6,9 @@
 // written no reading, i.e. is not running.
 //
 // `token-weather.readings` is token-weather's own value, declared here only so this mod can tell whether it runs.
+//
+// `agy-mode.active` is the agy-mode plugin's value (true while it answers prompts itself with Gemini), declared here
+// only so this mod can stay quiet meanwhile.
 export type ModeLabel = {
   text: string
   // A theme color name (Fable, Opus, Haiku...); absent for the dim default and for notices.
@@ -17,5 +20,6 @@ declare module 'claude-code' {
   interface PluginState {
     'auto-model-effort': { label: ModeLabel | null }
     'token-weather': { readings: { tokens: number; window: number; percent: number }[] }
+    'agy-mode': { active: boolean }
   }
 }
