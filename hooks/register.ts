@@ -169,7 +169,8 @@ function notify($: EngineInterface, text: string, ms: number = NOTICE_MS, keepCo
 }
 
 // One /agy turn: the prompt (with what agy missed of the conversation), the Gemini model, and agy's conversation.
-type AgyTurn = { prompt: string; model: string; effort: string; id: string; conversation?: string; images: number }
+// seenAfter: what agySeen becomes once agy has taken this turn (a failed turn leaves it, so the history is sent again).
+type AgyTurn = { prompt: string; model: string; effort: string; id: string; conversation?: string; images: number; seenAfter: number }
 type AgyOutcome = { result: TurnStepResult; conversation?: string; status: string; seconds: number }
 
 // /agy: answers the step with `agy` (Antigravity CLI) instead of a Claude request. Its answer text and a short line
@@ -401,8 +402,9 @@ export const register: Register = on => {
       const last = messages[messages.length - 1]
       const before = last?.role === 'user' && last.text.trim() === e.text.trim() ? messages.slice(0, -1) : messages
       const history = historyText(before.slice(Math.min(agySeen, before.length)))
-      agySeen = before.length + 2 // this prompt and the answer agy is about to give
-      agyTurn = { ...pick, prompt: agyPrompt(e.text, history), conversation: agyConversation, images: enabled ? imageCount : 0 }
+      // This prompt and the answer agy is about to give; counted as seen only once agy has answered (turn.step).
+      const seenAfter = before.length + 2
+      agyTurn = { ...pick, prompt: agyPrompt(e.text, history), conversation: agyConversation, images: enabled ? imageCount : 0, seenAfter }
       show($, { decision: enabled ? decision : null, agy: pick }, true)
     }
     return next(e)
@@ -417,6 +419,7 @@ export const register: Register = on => {
       agyTurn = undefined
       const out = yield* runAgy($, e, next.signal, turn)
       agyConversation = out.conversation ?? agyConversation
+      if (out.status === 'ok') agySeen = turn.seenAfter
       await record($, {
         step: e.index,
         model: turn.model,
