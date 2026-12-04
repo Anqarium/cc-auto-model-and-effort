@@ -4,14 +4,14 @@ import { autoCommand, fableNotice, fallbackNotice, label, labelDetail, labelStyl
 
 test("a forced model: label without a score, the draft's request line, the log without (null)", () => {
   const decision = { model: "claude-fable-5-2", effort: "medium", level: "forced", score: null, reason: "keyword", forced: true };
-  assert.equal(label({ decision }), "🦊 Fable 5.2 · medium");
-  assert.equal(labelDetail({ decision }), "🦊 Fable 5.2 · medium · forced");
-  assert.equal(labelDetail({ decision: { ...decision, reason: "short-followup" } }), "🦊 Fable 5.2 · medium · forced · short-followup");
+  assert.equal(label({ decision }), "🦊 Fable 5.2 · Medium");
+  assert.equal(labelDetail({ decision }), "🦊 Fable 5.2 · Medium · forced");
+  assert.equal(labelDetail({ decision: { ...decision, reason: "short-followup" } }), "🦊 Fable 5.2 · Medium · forced · short-followup");
   assert.equal(requestNotice("claude-fable-5-2"), "Fable 5.2 requested for this turn");
   assert.equal(modelStyle("fable").color, "merged");
   assert.deepEqual(modelStyle("unknown"), {});
   const log = logSummary([{ t: "2026-11-12T10:00:00.000Z", step: 0, ...decision, responseModel: "claude-fable-5-2" }]);
-  assert.match(log, /Fable 5\.2 medium {2}forced · keyword/);
+  assert.match(log, /Fable 5\.2 Medium {2}forced · keyword/);
   assert.doesNotMatch(log, /null/);
 });
 
@@ -21,21 +21,21 @@ test("the log shows the local clock for a UTC record time, whatever the machine'
   const pad = (n) => String(n).padStart(2, "0");
   const local = `${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
   const log = logSummary([{ t, step: 0, model: "claude-haiku-5-5", effort: "medium", level: "trivial", score: 0, reason: "score", responseModel: "claude-haiku-5-5" }]);
-  assert.ok(log.includes(`  ${local}  Haiku 5.5 medium`), log);
+  assert.ok(log.includes(`  ${local}  Haiku 5.5 Medium`), log);
 });
 
 test("label: only model and effort, no prefix; the details come from labelDetail; nothing without a decision", () => {
   assert.equal(label(null), undefined);
   assert.equal(labelDetail(null), undefined);
   const decision = { model: "claude-opus-5-5", effort: "medium", level: "complex", score: 49, reason: "score" };
-  assert.equal(label({ decision }), "🎼 Opus 5.5 · medium");
-  assert.equal(labelDetail({ decision }), "🎼 Opus 5.5 · medium · complex 49");
-  assert.equal(label({ decision, responseModel: "claude-haiku-5-5" }), "🍃 Haiku 5.5 · medium");
-  assert.equal(label({ decision, responseModel: "claude-sonnet-5-5" }), "🪶 Sonnet 5.5 · medium");
-  assert.equal(label({ decision, responseModel: "some-other-model" }), "⚡ some-other-model · medium");
-  assert.equal(label({ decision, responseModel: "claude-opus-5-5", sentEffort: "xhigh" }), "🎼 Opus 5.5 · xhigh");
-  assert.equal(label({ decision: { ...decision, reason: "short-followup" } }), "🎼 Opus 5.5 · medium");
-  assert.equal(labelDetail({ decision: { ...decision, reason: "short-followup" } }), "🎼 Opus 5.5 · medium · complex 49 · short-followup");
+  assert.equal(label({ decision }), "🎼 Opus 5.5 · Medium");
+  assert.equal(labelDetail({ decision }), "🎼 Opus 5.5 · Medium · complex 49");
+  assert.equal(label({ decision, responseModel: "claude-haiku-5-5" }), "🍃 Haiku 5.5 · Medium");
+  assert.equal(label({ decision, responseModel: "claude-sonnet-5-5" }), "🪶 Sonnet 5.5 · Medium");
+  assert.equal(label({ decision, responseModel: "some-other-model" }), "⚡ some-other-model · Medium");
+  assert.equal(label({ decision, responseModel: "claude-opus-5-5", sentEffort: "xhigh" }), "🎼 Opus 5.5 · Xhigh");
+  assert.equal(label({ decision: { ...decision, reason: "short-followup" } }), "🎼 Opus 5.5 · Medium");
+  assert.equal(labelDetail({ decision: { ...decision, reason: "short-followup" } }), "🎼 Opus 5.5 · Medium · complex 49 · short-followup");
   // The style follows the model that answered: Opus decided, Haiku answered → Haiku's.
   assert.deepEqual(labelStyle({ decision }), { icon: "🎼", color: "warning", bold: true });
   assert.deepEqual(labelStyle({ decision, responseModel: "claude-haiku-5-5" }), { icon: "🍃", color: "success" });
@@ -74,7 +74,7 @@ test("withFableCommand: toggles like /auto, unknown keeps the state; Fable ids a
   assert.equal(fableNotice(false), "Fable off · /with-fable to turn on");
   assert.equal(fallbackNotice("claude-opus-5-5"), "🦊 Fable unavailable · Opus 5.5 answers instead · Esc to cancel · /with-fable off");
   const decision = { model: "claude-fable-5-2", effort: "medium", level: "expert", score: 80, reason: "score" };
-  assert.equal(labelDetail({ decision }), "🦊 Fable 5.2 · medium · expert 80");
+  assert.equal(labelDetail({ decision }), "🦊 Fable 5.2 · Medium · expert 80");
 });
 
 test("logSummary: distribution, actual model/cache totals, fallbacks and skipped", () => {
@@ -90,6 +90,6 @@ test("logSummary: distribution, actual model/cache totals, fallbacks and skipped
   assert.match(summary, /5 model requests, 3 prompt decisions/);
   assert.match(summary, /Haiku 5\.5: 2 requests, write 100, read 300 \(75% read\)/);
   assert.match(summary, /Fallbacks: 1 · Skipped: 1 · Session effort kept: 1/);
-  assert.match(summary, /Sonnet 5\.5 xhigh  simple \(12\) · session effort \(mod: medium\)/);
-  assert.doesNotMatch(summary, /Opus 5\.5 high .*session effort/);
+  assert.match(summary, /Sonnet 5\.5 Xhigh  simple \(12\) · session effort \(mod: Medium\)/);
+  assert.doesNotMatch(summary, /Opus 5\.5 High .*session effort/);
 });
