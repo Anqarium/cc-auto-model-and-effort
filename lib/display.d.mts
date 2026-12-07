@@ -7,5 +7,6 @@ export declare function statusNotice(enabled: any): string;
 export declare function requestNotice(model: any): string;
 export declare function logSummary(records: any, lastCount?: any): string;
 export declare function label(decision: any): string;
+export declare function labelDetail(decision: any): string;
 export declare function labelStyle(decision: any): any;
 export declare function modelStyle(family: any): any;
