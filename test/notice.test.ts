@@ -75,4 +75,28 @@ describe('auto-model-effort', () => {
     expect(await terminalBand.find({ text: /auto on/ })).toBeUndefined()
     await terminalBand.unmount()
   })
+  test('desktop: token-weather turned off in the settings, its stale readings do not hide the label', async ($, on) => {
+    mock.clock(on)
+    on('session.start', ($, e) => ({ cwd: e.cwd }))
+    on('command.register', ($, e) => ({ value: { command: e.name } }))
+    on('ui.status', () => ({ value: undefined }))
+    on('store.get', () => ({ value: undefined }))
+    let weatherEnabled = true
+    on('settings.read', () => ({ value: { enabledPlugins: { 'token-weather@anqarium': weatherEnabled } } }))
+    // The readings token-weather wrote before it was turned off stay in the session state.
+    on('state.get', ($, e, next) =>
+      e.plugin === 'token-weather' ? { value: { value: [{ tokens: 1, window: 10, percent: 10 }], version: 1 } } : next(e))
+    const bandProps = { hasSurvey: false, isWorking: false, bodyColumns: 160 }
+
+    await $.session.start({ surface: null, isInteractive: false, cwd: '/work' })
+    const drawn = await $.ui.mount({ plugin: 'auto-model-effort', surface: 'desktop', component: 'AbovePrompt', props: bandProps })
+    expect(await drawn.find({ text: /auto on/ })).toBeUndefined() // token-weather draws it
+    await drawn.unmount()
+
+    weatherEnabled = false
+    await $.session.start({ surface: null, isInteractive: false, cwd: '/work' })
+    const band = await $.ui.mount({ plugin: 'auto-model-effort', surface: 'desktop', component: 'AbovePrompt', props: bandProps })
+    expect(await band.find({ text: /auto on/ })).toBeDefined()
+    await band.unmount()
+  })
 })

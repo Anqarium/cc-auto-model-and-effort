@@ -14,7 +14,7 @@ Purpose: the weekly cloud routine "Claude Code ve Desktop sürüm takibi" reads 
 
 - `$.http.fetch` + `$.session.authorize()`: raw Haiku triage call (needs Claude Code's identity line as first system block; no `anthropic-beta` header).
 - `$.session.messages({ as: 'api' })`: context estimate and screenshots of the prompt.
-- `$.store.get/set` (decisions log, learned model ids), `$.state.get/set` (label shared with token-weather; reads `agy-mode.active` from the separate agy-mode plugin and stays quiet while it is true), `$.fs.read/list` (model catalog cache), `$.command.register`, `$.ui.invalidate/resolve/status/log`, `$.clock.now/after`, `$.env.get`.
+- `$.store.get/set` (decisions log, learned model ids), `$.state.get/set` (label shared with token-weather; reads `agy-mode.active` from the separate agy-mode plugin and stays quiet while it is true), `$.fs.read/list` (model catalog cache), `$.settings.read({ key: 'enabledPlugins' })` (token-weather turned off: its stale readings must not hide the desktop label), `$.command.register`, `$.ui.invalidate/resolve/status/log`, `$.clock.now/after`, `$.env.get`.
 
 ## Claude Code internals the mod depends on
 

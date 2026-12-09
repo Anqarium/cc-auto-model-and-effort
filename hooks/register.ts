@@ -116,6 +116,23 @@ function publishLabel($: EngineInterface) {
   $.state.set(modeLabel, value).catch(err => $.ui.log(`auto-model-effort: the label state was not written: ${String(err)}`))
 }
 
+// token-weather turned off in the settings (`enabledPlugins`). Its readings alone cannot tell: $.state lives for the
+// session, so the last readings stay after the plugin is turned off and the desktop label would never be drawn.
+let weatherOff = false
+
+async function readWeatherOff($: EngineInterface) {
+  try {
+    const plugins = (await $.settings.read({ key: 'enabledPlugins' })) as Record<string, unknown> | undefined
+    const flags = Object.entries(plugins ?? {}).filter(([id]) => id.startsWith('token-weather@')).map(([, on]) => on)
+    const off = flags.length > 0 && !flags.includes(true)
+    if (off === weatherOff) return
+    weatherOff = off
+    $.ui.invalidate('ui.render')
+  } catch (err) {
+    $.ui.log(`auto-model-effort: enabledPlugins was not read: ${String(err)}`)
+  }
+}
+
 // `detail`: after a decision, the full line (level, score, reason) is shown for NOTICE_MS in place of the lasting
 // label, which only names the model and effort (user's request 2026-11-25: the lasting label was crowded).
 function show($: EngineInterface, d: Parameters<typeof label>[0], detail = false) {
@@ -210,7 +227,7 @@ export const register: Register = on => {
     const inner = await next(e)
     if (e.props.hasSurvey) return inner
     const { value: weather } = await $.state.get(weatherReadings)
-    const weatherDraws = Array.isArray(weather) && weather.length > 0
+    const weatherDraws = !weatherOff && Array.isArray(weather) && weather.length > 0
     const text = e.surface === 'desktop' && !weatherDraws ? (notice ?? lasting) : undefined
     if (!text && !draftModel) return inner
     const { Box, Text } = $.ui.resolve(e)
@@ -257,6 +274,7 @@ export const register: Register = on => {
       description: 'auto-model-effort: let expert prompts use Fable (4 models instead of 3) for this session',
       argumentHint: '[on|off]',
     })
+    await readWeatherOff($)
     notify($, statusNotice(enabled))
     return next(e)
   })
@@ -288,7 +306,8 @@ export const register: Register = on => {
     // the previous decision stands.
     if (e.text.trim()) {
       setDraftModel($, undefined)
-      quiet = (await $.state.get(agyActive)).value === true
+      await readWeatherOff($) // a plugin may have been turned off since the session started
+      quiet =(await $.state.get(agyActive)).value === true
       // agy-mode draws its own label while it answers: hide this stale one (a second row on the desktop).
       if (quiet && lasting) {
         lasting = undefined
